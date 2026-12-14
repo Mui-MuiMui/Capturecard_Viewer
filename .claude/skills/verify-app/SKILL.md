@@ -72,7 +72,7 @@ pwsh -NoProfile -File $cv doctor -RunDir $rd
 | `click [-Right] [-Double] [-X 0.5] [-Y 0.5]` | ウィンドウのクライアント領域の割合の位置をクリックする。**マウスカーソルが動く**。`-Right` で右クリックメニューを開く |
 | `ui` | ウィンドウの UI Automation（egui の AccessKit）の要素を `種類 / 名前` で一覧する |
 | `ui -Name <名前> -Invoke` | 名前の一致する要素を押す（ボタンは Invoke、チェックボックスは Toggle、選択肢は Select）。完全一致が無ければ前方一致（「録画を停止（00:00:07）」は `-Name 録画を停止` で押せる） |
-| `wait -Pattern <正規表現> [-TimeoutSec 20]` | アプリのログにその行が出るまで待つ |
+| `wait -Pattern <正規表現> [-TimeoutSec 20] [-FromStart]` | アプリのログにその行が出るまで待つ。読み始める位置は下の「ログの読み位置」 |
 
 **右クリックメニューと設定ダイアログは座標ではなく名前で押す。** 開いてから `ui` で一覧し、出てきた名前をそのまま `-Name` に渡す。
 
@@ -82,6 +82,15 @@ pwsh -NoProfile -File $cv ui -RunDir $rd                    # 「ミュート」
 pwsh -NoProfile -File $cv ui -RunDir $rd -Name '詳細設定...' -Invoke
 pwsh -NoProfile -File $cv ui -RunDir $rd -Name 'キャンセル' -Invoke
 ```
+
+### ログの読み位置
+
+同じ起動の中で操作を重ねると、前の操作のログ行が残っている。`wait` がそれを拾うと、今回の操作が失敗していても成功に見える。これを防ぐため、`cv.ps1` は `$rd\cursor` に「どこから読むか」を持つ。
+
+- `key` / `click` / `ui -Invoke` は、操作の直前にその時点のログの末尾を読み位置にする。続く `wait` は、その操作より後に出た行だけを探す
+- `wait` は一致した行の次へ読み位置を進める。`wait` を続けて並べると、その順にログへ出たことを確かめられる（例: 再接続の要求 → 接続 → 最初のフレーム）
+- `launch` は読み位置を先頭に戻す。`stop` がログごと `config\` を消すので、同じ `$rd` で起動し直しても前の起動のログは残らない
+- 先頭から探したいときだけ `-FromStart` を付ける。`log` は読み位置に関係なく末尾を出す
 
 UI の文字列は言語の設定で変わる。用意する設定は言語を書かないので、日本語の Windows なら日本語の名前になる。
 
@@ -95,7 +104,7 @@ UI の文字列は言語の設定で変わる。用意する設定は言語を�
 | スクリーンショット | `evidence\shots\*.png` | アプリが保存したもの |
 | 録画・リプレイ | `evidence\recordings\*.mp4` | アプリが保存したもの。中身は `ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,duration -of compact <mp4>` |
 | ログ | `evidence\capturecard_viewer-*.log` | `stop` が写す。動いている間は `log -RunDir $rd [-Pattern <正規表現>]`（アプリ本体の行だけ） |
-| 終了時の設定ファイル | `evidence\default-config.after.toml` | `stop` が写す。設定の書き戻しを確かめる |
+| 終了時の設定ファイル | `evidence\default-config.after.toml` | `stop` が写す。設定の書き戻しを確かめる。**`stop` が強制終了したと表示したときは、終了時の保存が走っていないので、書き戻しの証拠に使わない** |
 
 証拠として認めるもの:
 

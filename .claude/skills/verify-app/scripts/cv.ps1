@@ -8,13 +8,14 @@
 #   pwsh -File cv.ps1 ui      -RunDir <..> [-Name <要素名>] [-Invoke]
 #   pwsh -File cv.ps1 capture -RunDir <..> -Name <名前>
 #   pwsh -File cv.ps1 log     -RunDir <..> [-Pattern <正規表現>] [-Tail 40]
-#   pwsh -File cv.ps1 wait    -RunDir <..> -Pattern <正規表現> [-TimeoutSec 20]
+#   pwsh -File cv.ps1 wait    -RunDir <..> -Pattern <正規表現> [-TimeoutSec 20] [-FromStart]
 #   pwsh -File cv.ps1 stop    -RunDir <..>
 #
 # RunDir の中身:
 #   config\     設定ファイルとログ（CAPTURECARD_VIEWER_CONFIG_DIR）。stop で消す
 #   evidence\   スクリーンショット・録画・ウィンドウの画像・ログの写し。stop でも消さない
 #   pid         起動したプロセスの ID。stop はこの ID だけを止める
+#   cursor      wait が読み始めるログの行（アプリ本体の行の何行目か）。操作と wait が進める
 
 param(
     [Parameter(Mandatory, Position = 0)]
@@ -34,12 +35,13 @@ param(
     [switch]$Invoke,
     [string]$Pattern = '',
     [int]$Tail = 40,
-    [int]$TimeoutSec = 20
+    [int]$TimeoutSec = 20,
+    [switch]$FromStart
 )
 
 $ErrorActionPreference = 'Stop'
 
-if (-not [System.IO.Path]::IsPathRooted($RunDir)) {
+if (-not [System.IO.Path]::IsPathFullyQualified($RunDir)) {
     throw "RunDir は絶対パスで渡す（相対パスだとアプリが %AppData% の設定へ倒れる）: $RunDir"
 }
 
@@ -48,6 +50,7 @@ $Exe = Join-Path $RepoRoot 'target\release\capturecard_viewer.exe'
 $ConfigDir = Join-Path $RunDir 'config'
 $EvidenceDir = Join-Path $RunDir 'evidence'
 $PidFile = Join-Path $RunDir 'pid'
+$CursorFile = Join-Path $RunDir 'cursor'
 
 # 送るキーを人の打つキーと取り違えないよう、既定では使わない組み合わせを割り当てる。
 # 同じ PC で普段使いのアプリが動いていても、F5 などの既定の割り当てを踏まない。
@@ -157,15 +160,28 @@ function Get-AppLogLines {
     }
 }
 
-function Wait-Log([string]$regex, [int]$timeout) {
+# wait が読み始める位置。操作（key / click / ui -Invoke）の直前に今の行数を書き、wait は
+# そこより後の行だけを探して、一致した行の次へ進める。前の操作のログを今回の結果と取り違えない。
+function Get-Cursor {
+    if (Test-Path $CursorFile) { [int](Get-Content $CursorFile -Raw) } else { 0 }
+}
+function Set-Cursor([int]$line) { Set-Content $CursorFile $line -NoNewline }
+function Set-CursorToEnd { Set-Cursor (@(Get-AppLogLines).Count) }
+
+function Wait-Log([string]$regex, [int]$timeout, [int]$from) {
     $deadline = (Get-Date).AddSeconds($timeout)
     while ((Get-Date) -lt $deadline) {
-        $hit = Get-AppLogLines | Where-Object { $_ -match $regex } | Select-Object -First 1
-        if ($hit) { return $hit }
+        $lines = @(Get-AppLogLines)
+        for ($i = $from; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match $regex) {
+                Set-Cursor ($i + 1)
+                return $lines[$i]
+            }
+        }
         if (-not (Get-AppProcess)) { throw "待っている間にプロセスが終わった（/$regex/）" }
         Start-Sleep -Milliseconds 250
     }
-    throw "$timeout 秒待っても /$regex/ の行が出ない。log で確かめる"
+    throw "$timeout 秒待っても /$regex/ の行が（$from 行目より後に）出ない。log で確かめる"
 }
 
 function ConvertTo-KeyChord([string]$text) {
@@ -187,8 +203,9 @@ function ConvertTo-KeyChord([string]$text) {
 }
 
 function New-SeedConfig {
-    $shots = (Join-Path $EvidenceDir 'shots').Replace("'", "''")
-    $recs = (Join-Path $EvidenceDir 'recordings').Replace("'", "''")
+    # TOML の基本文字列にする（\ と " をエスケープ）。リテラル文字列だと ' を含むパスを書けない。
+    $shots = (Join-Path $EvidenceDir 'shots').Replace('\', '\\').Replace('"', '\"')
+    $recs = (Join-Path $EvidenceDir 'recordings').Replace('\', '\\').Replace('"', '\"')
     $hk = ($Hotkeys.GetEnumerator() | ForEach-Object { "$($_.Key) = `"$($_.Value)`"" }) -join "`n"
     @"
 [video]
@@ -196,11 +213,11 @@ device_name = "Fake Camera 1"
 
 [screenshot]
 destination = "file"
-save_folder = '$shots'
+save_folder = "$shots"
 format = "png"
 
 [recording]
-folder = '$recs'
+folder = "$recs"
 replay_enabled = true
 replay_seconds = 10
 
@@ -222,6 +239,7 @@ switch ($Command) {
         if (-not (Test-Path $Exe)) { throw "$Exe が無い。cargo build --locked --release を先に通す" }
         New-Item -ItemType Directory -Force $ConfigDir, (Join-Path $EvidenceDir 'shots'), (Join-Path $EvidenceDir 'recordings') | Out-Null
         $configFile = Join-Path $ConfigDir 'default-config.toml'
+        Remove-Item $CursorFile -ErrorAction SilentlyContinue
         if ($ConfigToml) { Copy-Item $ConfigToml $configFile -Force }
         elseif (-not (Test-Path $configFile)) { New-SeedConfig | Set-Content $configFile -Encoding utf8NoBOM }
 
@@ -238,11 +256,11 @@ switch ($Command) {
         Write-Output "pid $($p.Id) を起動した。設定とログ: $ConfigDir / 証拠: $EvidenceDir"
 
         if ($Devices -gt 0) {
-            $line = Wait-Log '最初のフレームが届いた' $TimeoutSec
+            $line = Wait-Log '最初のフレームが届いた' $TimeoutSec 0
             Write-Output "準備完了: $line"
         }
         else {
-            Wait-Log 'を起動した' $TimeoutSec | Out-Null
+            Wait-Log 'を起動した' $TimeoutSec 0 | Out-Null
             Write-Output '起動した（実機で開くので、最初のフレームは待たない）'
         }
     }
@@ -275,10 +293,12 @@ switch ($Command) {
         if (-not $Chord) { throw '-Chord が要る（例: screenshot、toggle_recording、Ctrl+Alt+Shift+F5）' }
         if (-not (Get-AppProcess)) { throw '起動したプロセスが無い' }
         $c = ConvertTo-KeyChord $Chord
+        Set-CursorToEnd
         [CvNative]::Keys($c.Mods, $c.Key)
         Write-Output "送った: $Chord"
     }
     'click' {
+        Set-CursorToEnd
         [CvNative]::Click((Get-AppWindow), $X, $Y, [bool]$Right, [bool]$Double)
         Write-Output "クリックした（$X, $Y、右: $([bool]$Right)、ダブル: $([bool]$Double)）"
     }
@@ -296,6 +316,7 @@ switch ($Command) {
         if ($hit.Count -eq 0) { $hit = @($items | Where-Object { $_.Name.StartsWith($Name) }) }
         if ($hit.Count -eq 0) { throw "名前が '$Name' の要素が無い。-Name なしで一覧を見る" }
         if (-not $Invoke) { $hit | Select-Object Type, Name | Format-Table -AutoSize | Out-String; break }
+        Set-CursorToEnd
         $e = $hit[0].Element
         $uiPattern = $null
         if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$uiPattern)) { $uiPattern.Invoke() }
@@ -326,7 +347,7 @@ switch ($Command) {
     }
     'wait' {
         if (-not $Pattern) { throw '-Pattern が要る' }
-        Wait-Log $Pattern $TimeoutSec
+        Wait-Log $Pattern $TimeoutSec $(if ($FromStart) { 0 } else { Get-Cursor })
     }
     'stop' {
         # 出力は後片付けが終わってから出す。`stop | Select-Object -First 1` のように読み手が先に
@@ -338,6 +359,7 @@ switch ($Command) {
             if (-not $p.WaitForExit(15000)) {
                 $result = "15 秒で終わらないので pid $($p.Id) を止めた（録画の Finalize と設定の保存は走っていない）"
                 Stop-Process -Id $p.Id -Force
+                if (-not $p.WaitForExit(10000)) { throw "pid $($p.Id) を強制終了しても終わらない。config は消さずに残す" }
             }
             else { $result = "pid $($p.Id) が閉じる要求で終わった" }
         }
@@ -351,6 +373,7 @@ switch ($Command) {
             Remove-Item $ConfigDir -Recurse -Force
         }
         Remove-Item $PidFile -ErrorAction SilentlyContinue
+        Remove-Item $CursorFile -ErrorAction SilentlyContinue
         Write-Output $result
         Write-Output "証拠は残してある: $EvidenceDir"
         Get-ChildItem $EvidenceDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)（$($_.Length) バイト）" }

@@ -23,7 +23,7 @@ Preconditions:
 - **タブを切り替える。** `ui -Name その他 -Invoke`。`ui` の一覧に `CheckBox 起動中はモニターをオフにしない`、`Button 設定を書き出す...`、`Button 設定を初期化...` などが出る。`capture -Name settings-other` に「その他」タブが写る
 - **適用で反映する。** 「その他」タブで `ui -Name '起動中はモニターをオフにしない' -Invoke` のあと `ui -Name 適用 -Invoke`。数秒以内に `$rd\config\default-config.toml` の `prevent_display_sleep` が反転する（既定の `true` から `false`）
 - **キャンセルで捨てる。** 同じチェックボックスを押してから `ui -Name キャンセル -Invoke`。設定ファイルの `prevent_display_sleep` は変わらず、ダイアログが閉じる（`ui` の一覧から `Window 設定` が消える）
-- **接続状態。** `ui -Name 接続状態 -Invoke`。`ui` の一覧の先頭近くにフェイクデバイスの知らせが出る。`capture -Name settings-status` で接続中のデバイス名「Fake Camera 1」を確かめる
+- **接続状態。** 直前のキャンセルでダイアログが閉じているので、`click -Right` → `ui -Name '詳細設定...' -Invoke` で開き直してから `ui -Name 接続状態 -Invoke`。`ui` の一覧の先頭近くにフェイクデバイスの知らせが出る。`capture -Name settings-status` で接続中のデバイス名「Fake Camera 1」を確かめる
 
 ## Gotchas
 

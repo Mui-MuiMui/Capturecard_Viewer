@@ -25,7 +25,7 @@ Preconditions:
 
 - **ホットキーで始める。** `key -Chord toggle_recording` を送る。`wait -Pattern '録画スレッドが録画を始めた'` が返る。`capture -Name recording` の右上に録画中の印が写る
 - **ホットキーで止める。** 数秒おいて、もう一度 `key -Chord toggle_recording`。`wait -Pattern '録画を保存した'` が `録画を保存した: <パス>.mp4（長さ 00:00:NN、書いた N 枚 …）` を返す
-- **メニューから始める。** `click -Right` でメニューを開き、`ui -Name '録画を開始' -Invoke`。`wait -Pattern '録画スレッドが録画を始めた'` が返る。録画中のメニューでは同じ場所が `録画を停止（00:00:07）` のように経過時間付きの名前になる。`click -Right` のあと `ui -Name 録画を停止 -Invoke`（前方一致）で止め、`wait -Pattern '録画を保存した'`
+- **メニューから始める。** `click -Right` でメニューを開き、`ui -Name '録画を開始' -Invoke`。`wait -Pattern '録画スレッドが録画を始めた'` が返る（`ui -Invoke` が読み位置を進めるので、先のホットキーの録画の行は拾わない。`../SKILL.md` の「ログの読み位置」）。録画中のメニューでは同じ場所が `録画を停止（00:00:07）` のように経過時間付きの名前になる。`click -Right` のあと `ui -Name 録画を停止 -Invoke`（前方一致）で止め、`wait -Pattern '録画を保存した'`
 - **リプレイを保存する。** 録画していない状態で `key -Chord save_replay`。`wait -Pattern 'リプレイを保存した'` が `リプレイを保存した: <パス>.mp4（長さ 00:00:09 …）` を返す
 - **ファイルを確かめる。** `ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,duration -of compact <mp4>` が `h264` 1280x720 と `aac` の 2 本を返し、2 本の duration がほぼ同じ。録画はさかのぼった 10 秒ぶんだけ、止めるまでの時間より長い
 

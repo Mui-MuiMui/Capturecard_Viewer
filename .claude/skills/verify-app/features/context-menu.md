@@ -24,7 +24,7 @@ Preconditions:
 - **開く。** `click -Right` を送る。`ui` の一覧に `CheckBox ミュート`、`Button 録画を開始`、`Button リプレイを保存（直近 10 秒）`、`CheckBox 情報表示`、`Button 詳細設定...`、`Button 終了` などが並ぶ
 - **ミュート。** `ui -Name ミュート -Invoke`。`wait -Pattern 'ミュートをオンにした'` が返る。もう一度メニューを開いて押すと `ミュートをオフにした`
 - **情報表示。** メニューを開き `ui -Name 情報表示 -Invoke`。`capture -Name stats` の左上に統計の枠が写る。`stop` のあとの `evidence\default-config.after.toml` で `show_stats_overlay = true`
-- **音量（ホットキー）。** `key -Chord volume_down` を送る。設定ファイル（動いている間は `$rd\config\default-config.toml`、止めたあとは `evidence\default-config.after.toml`）の `[ui]` の `volume` が 100.0 から 90.0 になる
+- **音量（ホットキー）。** `key -Chord volume_down` を送る。設定ファイルの保存は変更から 2 秒ほどまとめて遅らせるので、**3 秒待ってから** `$rd\config\default-config.toml` の `[ui]` の `volume` が 100.0 から 90.0 になったことを見る（止めたあとなら `evidence\default-config.after.toml`）
 - **詳細設定。** メニューを開き `ui -Name '詳細設定...' -Invoke`。`ui` の一覧に `Window 設定` とタブのボタンが出る（[設定ダイアログ](./settings-dialog.md)）
 
 ## Gotchas
