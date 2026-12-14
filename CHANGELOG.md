@@ -4,6 +4,18 @@
 
 ## [未リリース]
 
+## [1.7.2] - 2026-12-14
+
+1.7.1 以降の修正をまとめたバージョン。設定ファイルは 1.7.1 のまま読める。**1.2.1 以降はアプリ内の「更新する」でこのバージョンへ更新できる。**
+
+- **依存ライブラリの脆弱性を解消した**: 機能と見た目は 1.7.1 から変わらない
+
+<hr>
+
+Fixes since 1.7.1. Config files from 1.7.1 load as they are. **From 1.2.1 or later, use "Update" inside the app to update to this version.**
+
+- **Fixed vulnerabilities in a dependency**: features and appearance are unchanged from 1.7.1
+
 ### セキュリティ
 
 - 依存ライブラリの serde_json を 1.0.157 へ上げ、RustSec の勧告 RUSTSEC-2026-0649 / 0650 / 0659（信頼できない JSON の読み取りでスタックオーバーフローするなど）を解消した（#591）
