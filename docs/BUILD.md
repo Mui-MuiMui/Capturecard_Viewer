@@ -82,10 +82,10 @@ cargo test -- --ignored
 
 開発フローに沿って進める場合は `/cv:review` がこれらをまとめて実行する。
 
-これらは GitHub Actions でも回る（`.github/workflows/ci.yml`）。`dev` / `main` への PR と push が対象で、ランナーは windows-latest。
-CI が実行するのは `cargo fmt --check` → `cargo clippy --locked --all-targets -- -D warnings` → `cargo build --locked --release` → `cargo test --locked` の 4 つで、`--ignored` 付きの実機テストは走らせない。
+これらは GitHub Actions でも回る（`.github/workflows/ci.yml`）。`dev` / `main` への PR と push が対象で、ビルドするジョブのランナーは windows-latest。週 2 回の schedule でも `main` を回し、cargo のキャッシュが 7 日の未使用で消されないようにしている。
+CI が実行するのは `cargo fmt --check`・`cargo clippy --locked --all-targets -- -D warnings`・`cargo build --locked --release`・`cargo test --locked` の 4 つで、`--ignored` 付きの実機テストは走らせない。fmt と clippy、release ビルド、test は別々のジョブで並べて回し、まとめのジョブが必須のチェック「fmt / clippy / build / test」として結果を報告する。
 加えて `THIRD-PARTY-LICENSES.txt` を生成し直し、コミット済みのものと一致するかを確認する。再生成の手順は `docs/DEPENDENCIES.md` の「ライセンス」にある。
-文書だけを変えた PR（`*.md`、`docs/` 以下、`LICENSE*` だけ）では、これらの手順を飛ばす。必須のチェック「fmt / clippy / build / test」は成功で報告される（ワークフロー全体は止めない。理由は `ci.yml` のコメント）。`.github/` やソース、`Cargo.*`、アセットが 1 つでも混ざれば全部回す。
+文書だけを変えた PR（`*.md`、`docs/` 以下、`LICENSE*` だけ）では、これらのジョブを飛ばす。必須のチェック「fmt / clippy / build / test」は成功で報告される（ワークフロー全体は止めない。理由は `ci.yml` のコメント）。`.github/` やソース、`Cargo.*`、アセットが 1 つでも混ざれば全部回す。
 clippy は `-D warnings` 付きで回すため、警告が 1 件でも増えると CI が落ちる。
 `--locked` はコミット済みの `Cargo.lock` をそのまま使わせるため。付けないと `Cargo.toml` と食い違っていても勝手に再解決され、手元と違う依存で CI が通ってしまう。
 

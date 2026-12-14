@@ -5,7 +5,7 @@ description: このリポジトリの検証手順。fmt / clippy / build / test 
 
 # 検証手順
 
-Capturecard_Viewer の変更を手元で検証する手順。**`.github/workflows/ci.yml` と同じコマンドを同じ順で回す。** 手元で通ったものが CI で落ちる状態を作らないため。
+Capturecard_Viewer の変更を手元で検証する手順。**`.github/workflows/ci.yml` と同じコマンドを同じ引数で回す。** 手元で通ったものが CI で落ちる状態を作らないため。CI はこの 4 つを別々のジョブで並べて回すが、手元では下の順に 1 つずつ回す。
 
 ## 順番
 
