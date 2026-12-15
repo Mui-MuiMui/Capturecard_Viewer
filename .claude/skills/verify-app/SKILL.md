@@ -60,7 +60,7 @@ pwsh -NoProfile -File $cv launch -RunDir $rd
 pwsh -NoProfile -File $cv doctor -RunDir $rd
 ```
 
-確かめるのは、プロセスが `$rd\pid` のもので `target\release` の exe であること、**exe がソースより新しいこと**（古ければビルドし直す）、設定ファイルが `$rd\config` のものであること、最初のフレームが届いたか、WARN / ERROR の行。NG があれば終了コード 1。
+確かめるのは、プロセスが `$rd\pid` のもので `target\release` の exe であること、**exe がソースより新しいこと**（古ければビルドし直す。`src` と `build.rs` / `app.rc` は更新日時で、`Cargo.toml` / `Cargo.lock` は手元の変更が無ければ最後に変えたコミットの時刻で比べる）、設定ファイルが `$rd\config` のものであること、最初のフレームが届いたか、WARN / ERROR の行。NG があれば終了コード 1。
 
 フェイクで動かすと WARN が 2 行は必ず出る（`CAPTURECARD_VIEWER_CONFIG_DIR が指定されているので…` と `CAPTURECARD_VIEWER_FAKE_DEVICES が指定されているので…`）。これは異常ではない。
 

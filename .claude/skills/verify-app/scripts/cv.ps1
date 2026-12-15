@@ -134,8 +134,8 @@ public static class CvNative {
 '@
 
 function Get-AppProcess {
-    if (-not (Test-Path $PidFile)) { return $null }
-    $id = [int](Get-Content $PidFile -Raw)
+    if (-not (Test-Path -LiteralPath $PidFile)) { return $null }
+    $id = [int](Get-Content -LiteralPath $PidFile -Raw)
     Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe }
 }
 
@@ -149,23 +149,23 @@ function Get-AppWindow {
 
 function Get-LogFiles {
     $dir = Join-Path $ConfigDir 'logs'
-    if (-not (Test-Path $dir)) { return @() }
-    @(Get-ChildItem $dir -Filter *.log | Sort-Object Name)
+    if (-not (Test-Path -LiteralPath $dir)) { return @() }
+    @(Get-ChildItem -LiteralPath $dir -Filter *.log | Sort-Object Name)
 }
 
 # eframe / winit / wgpu の行を除き、アプリ本体（capturecard_viewer::...）の行だけを返す。
 function Get-AppLogLines {
     foreach ($f in Get-LogFiles) {
-        Get-Content $f.FullName -Encoding utf8 | Where-Object { $_ -match '\] capturecard_viewer(::| )' }
+        Get-Content -LiteralPath $f.FullName -Encoding utf8 | Where-Object { $_ -match '\] capturecard_viewer(::| )' }
     }
 }
 
 # wait が読み始める位置。操作（key / click / ui -Invoke）の直前に今の行数を書き、wait は
 # そこより後の行だけを探して、一致した行の次へ進める。前の操作のログを今回の結果と取り違えない。
 function Get-Cursor {
-    if (Test-Path $CursorFile) { [int](Get-Content $CursorFile -Raw) } else { 0 }
+    if (Test-Path -LiteralPath $CursorFile) { [int](Get-Content -LiteralPath $CursorFile -Raw) } else { 0 }
 }
-function Set-Cursor([int]$line) { Set-Content $CursorFile $line -NoNewline }
+function Set-Cursor([int]$line) { Set-Content -LiteralPath $CursorFile -Value $line -NoNewline }
 function Set-CursorToEnd { Set-Cursor (@(Get-AppLogLines).Count) }
 
 function Wait-Log([string]$regex, [int]$timeout, [int]$from) {
@@ -235,13 +235,13 @@ $hk
 
 switch ($Command) {
     'launch' {
-        if (Get-AppProcess) { throw "この RunDir では既に起動している（pid $(Get-Content $PidFile)）。stop してから使う" }
-        if (-not (Test-Path $Exe)) { throw "$Exe が無い。cargo build --locked --release を先に通す" }
+        if (Get-AppProcess) { throw "この RunDir では既に起動している（pid $(Get-Content -LiteralPath $PidFile)）。stop してから使う" }
+        if (-not (Test-Path -LiteralPath $Exe)) { throw "$Exe が無い。cargo build --locked --release を先に通す" }
         New-Item -ItemType Directory -Force $ConfigDir, (Join-Path $EvidenceDir 'shots'), (Join-Path $EvidenceDir 'recordings') | Out-Null
         $configFile = Join-Path $ConfigDir 'default-config.toml'
-        Remove-Item $CursorFile -ErrorAction SilentlyContinue
-        if ($ConfigToml) { Copy-Item $ConfigToml $configFile -Force }
-        elseif (-not (Test-Path $configFile)) { New-SeedConfig | Set-Content $configFile -Encoding utf8NoBOM }
+        Remove-Item -LiteralPath $CursorFile -ErrorAction SilentlyContinue
+        if ($ConfigToml) { Copy-Item -LiteralPath $ConfigToml -Destination $configFile -Force }
+        elseif (-not (Test-Path -LiteralPath $configFile)) { New-SeedConfig | Set-Content -LiteralPath $configFile -Encoding utf8NoBOM }
 
         # ShellExecute で起動して、この補助のハンドルを 1 つも受け継がせない。CreateProcess で
         # 受け継がせると、`launch | Select-Object` のようにパイプへ流したとき、アプリが終わるまで
@@ -251,8 +251,8 @@ switch ($Command) {
         $env:CAPTURECARD_VIEWER_LOG = $LogLevel
         $env:CAPTURECARD_VIEWER_FAKE_DEVICES = if ($Devices -gt 0) { "$Devices" } else { $null }
         $env:CAPTURECARD_VIEWER_FAKE_SCENARIO = if ($Scenario) { $Scenario } else { $null }
-        $p = Start-Process -FilePath $Exe -WorkingDirectory $RunDir -PassThru
-        Set-Content $PidFile $p.Id -NoNewline
+        $p = Start-Process -FilePath $Exe -WorkingDirectory ([WildcardPattern]::Escape($RunDir)) -PassThru
+        Set-Content -LiteralPath $PidFile -Value $p.Id -NoNewline
         Write-Output "pid $($p.Id) を起動した。設定とログ: $ConfigDir / 証拠: $EvidenceDir"
 
         if ($Devices -gt 0) {
@@ -270,11 +270,21 @@ switch ($Command) {
         if ($p) { Write-Output "OK  プロセス: pid $($p.Id)（$($p.Path)）" }
         else { Write-Output "NG  プロセス: $PidFile のプロセスが動いていない、または $Exe ではない"; $ok = $false }
 
-        $built = (Get-Item $Exe -ErrorAction SilentlyContinue).LastWriteTime
-        $newest = Get-ChildItem (Join-Path $RepoRoot 'src'), (Join-Path $RepoRoot 'Cargo.toml') -Recurse -File |
-            Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if ($built -and $built -ge $newest.LastWriteTime) { Write-Output "OK  exe はソースより新しい（$built）" }
-        else { Write-Output "NG  exe がソースより古い（exe $built / $($newest.Name) $($newest.LastWriteTime)）。cargo build --locked --release"; $ok = $false }
+        $built = (Get-Item -LiteralPath $Exe -ErrorAction SilentlyContinue).LastWriteTime
+        # ソースは更新日時で比べる。Cargo.toml / Cargo.lock は git の操作やツールが中身を変えずに
+        # 更新日時だけを新しくするので、手元の変更が無ければ最後に変えたコミットの時刻で比べる
+        $inputs = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'src') -Recurse -File) +
+            @(Get-Item -LiteralPath (Join-Path $RepoRoot 'build.rs'), (Join-Path $RepoRoot 'app.rc')) |
+            ForEach-Object { [pscustomobject]@{ Name = $_.Name; Time = $_.LastWriteTime } }
+        foreach ($m in 'Cargo.toml', 'Cargo.lock') {
+            $dirty = git -C $RepoRoot status --porcelain -- $m
+            $time = if ($dirty) { (Get-Item -LiteralPath (Join-Path $RepoRoot $m)).LastWriteTime }
+            else { [datetime](git -C $RepoRoot log -1 --format=%cI -- $m) }
+            $inputs += [pscustomobject]@{ Name = $m; Time = $time }
+        }
+        $newest = $inputs | Sort-Object Time -Descending | Select-Object -First 1
+        if ($built -and $built -ge $newest.Time) { Write-Output "OK  exe はソースより新しい（$built）" }
+        else { Write-Output "NG  exe がソースより古い（exe $built / $($newest.Name) $($newest.Time)）。cargo build --locked --release"; $ok = $false }
 
         $lines = @(Get-AppLogLines)
         $start = $lines | Where-Object { $_ -match 'を起動した' } | Select-Object -Last 1
@@ -365,17 +375,17 @@ switch ($Command) {
         }
         else { $result = '止めるプロセスは無い（起動していないか、既に終わっている）' }
 
-        if (Test-Path $ConfigDir) {
+        if (Test-Path -LiteralPath $ConfigDir) {
             New-Item -ItemType Directory -Force $EvidenceDir | Out-Null
             Get-LogFiles | Copy-Item -Destination $EvidenceDir
             $cfg = Join-Path $ConfigDir 'default-config.toml'
-            if (Test-Path $cfg) { Copy-Item $cfg (Join-Path $EvidenceDir 'default-config.after.toml') }
-            Remove-Item $ConfigDir -Recurse -Force
+            if (Test-Path -LiteralPath $cfg) { Copy-Item -LiteralPath $cfg -Destination (Join-Path $EvidenceDir 'default-config.after.toml') }
+            Remove-Item -LiteralPath $ConfigDir -Recurse -Force
         }
-        Remove-Item $PidFile -ErrorAction SilentlyContinue
-        Remove-Item $CursorFile -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $PidFile -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $CursorFile -ErrorAction SilentlyContinue
         Write-Output $result
         Write-Output "証拠は残してある: $EvidenceDir"
-        Get-ChildItem $EvidenceDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)（$($_.Length) バイト）" }
+        Get-ChildItem -LiteralPath $EvidenceDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)（$($_.Length) バイト）" }
     }
 }
