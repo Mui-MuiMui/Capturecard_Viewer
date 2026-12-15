@@ -20,7 +20,7 @@ $rd = "<スクラッチパッド>\cv-<名前>"   # 例: 作業のたびに新し
 
 ## 起動（launch）
 
-`launch` は起動の前に `cargo build --locked --release` を通し、`target\release\capturecard_viewer.exe` を起動する（dev ビルドは使わない）。中身が変わっていなければ cargo はすぐ終わる。ビルドの出力は `$rd\evidence\build.log`。別の RunDir で起動したままだと exe を書き換えられずビルドが失敗するので、先にそちらを `stop` する。
+`launch` は起動の前に `cargo build --locked --release` を通し（出力先はリポジトリの `target` に固定し、`CARGO_TARGET_DIR` には従わない）、`target\release\capturecard_viewer.exe` を起動する（dev ビルドは使わない）。中身が変わっていなければ cargo はすぐ終わる。ビルドの出力は `$rd\evidence\build.log`。別の RunDir で起動したままだと exe を書き換えられずビルドが失敗するので、先にそちらを `stop` する。
 
 ```powershell
 pwsh -NoProfile -File $cv launch -RunDir $rd

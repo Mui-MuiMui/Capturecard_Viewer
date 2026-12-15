@@ -247,9 +247,10 @@ switch ($Command) {
         New-Item -ItemType Directory -Force $ConfigDir, (Join-Path $EvidenceDir 'shots'), (Join-Path $EvidenceDir 'recordings') | Out-Null
 
         # 起動の前に release ビルドを通す。中身が変わっていなければ cargo はすぐ終わる。
+        # 出力先は起動する $Exe と同じ target に固定する（CARGO_TARGET_DIR などで別の場所へ出させない）。
         # ビルドした時点の Cargo.toml / Cargo.lock の中身を控え、doctor が今の中身と比べる
         $buildLog = Join-Path $EvidenceDir 'build.log'
-        & cargo build --locked --release --manifest-path (Join-Path $RepoRoot 'Cargo.toml') 2>&1 | Out-File -LiteralPath $buildLog
+        & cargo build --locked --release --manifest-path (Join-Path $RepoRoot 'Cargo.toml') --target-dir (Join-Path $RepoRoot 'target') 2>&1 | Out-File -LiteralPath $buildLog
         if ($LASTEXITCODE -ne 0) { throw "cargo build --locked --release が失敗した（$buildLog）。別の RunDir で起動したままなら exe を書き換えられないので stop する" }
         Get-ManifestHashes | Set-Content -LiteralPath $BuildFile
         $configFile = Join-Path $ConfigDir 'default-config.toml'
