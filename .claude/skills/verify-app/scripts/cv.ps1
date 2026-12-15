@@ -51,6 +51,7 @@ $ConfigDir = Join-Path $RunDir 'config'
 $EvidenceDir = Join-Path $RunDir 'evidence'
 $PidFile = Join-Path $RunDir 'pid'
 $CursorFile = Join-Path $RunDir 'cursor'
+$BuildFile = Join-Path $RunDir 'build-inputs'
 
 # 送るキーを人の打つキーと取り違えないよう、既定では使わない組み合わせを割り当てる。
 # 同じ PC で普段使いのアプリが動いていても、F5 などの既定の割り当てを踏まない。
@@ -165,6 +166,13 @@ function Get-AppLogLines {
 function Get-Cursor {
     if (Test-Path -LiteralPath $CursorFile) { [int](Get-Content -LiteralPath $CursorFile -Raw) } else { 0 }
 }
+# Cargo.toml / Cargo.lock の中身のハッシュ（"名前=SHA256" の行）。launch がビルドした時点の値を控え、doctor が比べる
+function Get-ManifestHashes {
+    foreach ($m in 'Cargo.toml', 'Cargo.lock') {
+        "$m=$((Get-FileHash -LiteralPath (Join-Path $RepoRoot $m) -Algorithm SHA256).Hash)"
+    }
+}
+
 function Set-Cursor([int]$line) { Set-Content -LiteralPath $CursorFile -Value $line -NoNewline }
 function Set-CursorToEnd { Set-Cursor (@(Get-AppLogLines).Count) }
 
@@ -236,8 +244,14 @@ $hk
 switch ($Command) {
     'launch' {
         if (Get-AppProcess) { throw "この RunDir では既に起動している（pid $(Get-Content -LiteralPath $PidFile)）。stop してから使う" }
-        if (-not (Test-Path -LiteralPath $Exe)) { throw "$Exe が無い。cargo build --locked --release を先に通す" }
         New-Item -ItemType Directory -Force $ConfigDir, (Join-Path $EvidenceDir 'shots'), (Join-Path $EvidenceDir 'recordings') | Out-Null
+
+        # 起動の前に release ビルドを通す。中身が変わっていなければ cargo はすぐ終わる。
+        # ビルドした時点の Cargo.toml / Cargo.lock の中身を控え、doctor が今の中身と比べる
+        $buildLog = Join-Path $EvidenceDir 'build.log'
+        & cargo build --locked --release --manifest-path (Join-Path $RepoRoot 'Cargo.toml') 2>&1 | Out-File -LiteralPath $buildLog
+        if ($LASTEXITCODE -ne 0) { throw "cargo build --locked --release が失敗した（$buildLog）。別の RunDir で起動したままなら exe を書き換えられないので stop する" }
+        Get-ManifestHashes | Set-Content -LiteralPath $BuildFile
         $configFile = Join-Path $ConfigDir 'default-config.toml'
         Remove-Item -LiteralPath $CursorFile -ErrorAction SilentlyContinue
         if ($ConfigToml) { Copy-Item -LiteralPath $ConfigToml -Destination $configFile -Force }
@@ -272,19 +286,17 @@ switch ($Command) {
 
         $built = (Get-Item -LiteralPath $Exe -ErrorAction SilentlyContinue).LastWriteTime
         # ソースは更新日時で比べる。Cargo.toml / Cargo.lock は git の操作やツールが中身を変えずに
-        # 更新日時だけを新しくするので、手元の変更が無ければ最後に変えたコミットの時刻で比べる
-        $inputs = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'src') -Recurse -File) +
+        # 更新日時だけを新しくするので、launch がビルドした時点の中身と比べる
+        $newest = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'src') -Recurse -File) +
             @(Get-Item -LiteralPath (Join-Path $RepoRoot 'build.rs'), (Join-Path $RepoRoot 'app.rc')) |
-            ForEach-Object { [pscustomobject]@{ Name = $_.Name; Time = $_.LastWriteTime } }
-        foreach ($m in 'Cargo.toml', 'Cargo.lock') {
-            $dirty = git -C $RepoRoot status --porcelain -- $m
-            $time = if ($dirty) { (Get-Item -LiteralPath (Join-Path $RepoRoot $m)).LastWriteTime }
-            else { [datetime](git -C $RepoRoot log -1 --format=%cI -- $m) }
-            $inputs += [pscustomobject]@{ Name = $m; Time = $time }
-        }
-        $newest = $inputs | Sort-Object Time -Descending | Select-Object -First 1
-        if ($built -and $built -ge $newest.Time) { Write-Output "OK  exe はソースより新しい（$built）" }
-        else { Write-Output "NG  exe がソースより古い（exe $built / $($newest.Name) $($newest.Time)）。cargo build --locked --release"; $ok = $false }
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($built -and $built -ge $newest.LastWriteTime) { Write-Output "OK  exe はソースより新しい（$built）" }
+        else { Write-Output "NG  exe がソースより古い（exe $built / $($newest.Name) $($newest.LastWriteTime)）。stop して launch し直す"; $ok = $false }
+        $atBuild = if (Test-Path -LiteralPath $BuildFile) { @(Get-Content -LiteralPath $BuildFile) } else { @() }
+        $changed = @(Get-ManifestHashes | Where-Object { $atBuild -notcontains $_ } | ForEach-Object { ($_ -split '=')[0] })
+        if (-not $atBuild) { Write-Output "NG  $BuildFile が無い（launch から起動していない）"; $ok = $false }
+        elseif ($changed) { Write-Output "NG  ビルドのあとで中身が変わった: $($changed -join ', ')。stop して launch し直す"; $ok = $false }
+        else { Write-Output 'OK  Cargo.toml / Cargo.lock の中身はビルドしたときと同じ' }
 
         $lines = @(Get-AppLogLines)
         $start = $lines | Where-Object { $_ -match 'を起動した' } | Select-Object -Last 1
@@ -384,6 +396,7 @@ switch ($Command) {
         }
         Remove-Item -LiteralPath $PidFile -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $CursorFile -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $BuildFile -ErrorAction SilentlyContinue
         Write-Output $result
         Write-Output "証拠は残してある: $EvidenceDir"
         Get-ChildItem -LiteralPath $EvidenceDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)（$($_.Length) バイト）" }

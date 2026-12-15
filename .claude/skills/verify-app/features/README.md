@@ -4,7 +4,7 @@
 
 ## 共通の前提
 
-- `cargo build --locked --release` が通っている
+- `cargo build --locked --release` が通る（`launch` が起動の前に通す）
 - `pwsh -NoProfile -File $cv launch -RunDir $rd` で起動した（フェイク 1 台、用意した設定、`$rd` は作業ごとの新しい絶対パス）
 - `pwsh -NoProfile -File $cv doctor -RunDir $rd` に NG が無い
 - **この確認のために起動したのではないインスタンスは動かさない**（利用者の普段使いのアプリなど）
