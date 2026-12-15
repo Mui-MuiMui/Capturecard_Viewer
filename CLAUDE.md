@@ -21,6 +21,7 @@ cargo build --release
 - ビルドには MSVC ツールチェインと Windows SDK が必要（`build.rs` が `embed_resource` で `app.rc` をコンパイルするため）
 - バージョン番号の出どころは `Cargo.toml` の `version` だけ。`build.rs` が `app.rc` 用のヘッダーを生成するので、他の場所に数値を書かない（`docs/BUILD.md` の「バージョン番号」）
 - **検証は `.claude/skills/verify/SKILL.md` の手順で回す。** fmt → clippy → release ビルド → test を CI と同じ引数で通す。ここにコマンドを再掲しない
+- **アプリとして動くことは `.claude/skills/verify-app/SKILL.md` で確かめる。** release ビルドをフェイクデバイスで起動し、利用者と同じ入口（ホットキー・右クリックメニュー・設定ダイアログ）から動かして証拠を残す。機能ごとの手順は同じフォルダの `features/`
 - 整形の基準はリポジトリ直下の `rustfmt.toml`。`edition` だけ指定し、他は rustfmt の既定値に従う
 
 ## モジュール構成
